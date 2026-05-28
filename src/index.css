@@ -1,0 +1,103 @@
+@import "leaflet/dist/leaflet.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: #f1f5f9;
+  color: #0f172a;
+  font-family:
+    Inter,
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Leaflet container should fill its parent */
+.leaflet-container {
+  background: #eef2f6;
+  outline: none;
+  font: inherit;
+}
+
+/* Tweak default Leaflet zoom control look */
+.leaflet-bar {
+  border: 1px solid #e5e7eb !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.leaflet-bar a {
+  background: #ffffff;
+  color: #0f172a;
+}
+.leaflet-bar a:hover {
+  background: #f6f7f9;
+}
+
+/* Custom scrollbar in side panels */
+.thin-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: #d4d9e0;
+  border-radius: 8px;
+}
+.thin-scroll::-webkit-scrollbar-thumb:hover {
+  background: #b8bfc8;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Used by Map.tsx for line labels and station labels */
+.line-label {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  color: #fff;
+  white-space: nowrap;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+
+.station-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.92);
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid #e5e7eb;
+  white-space: nowrap;
+}
+
+/* Hide leaflet default marker shadow we don't ship */
+.leaflet-div-icon {
+  background: transparent;
+  border: none;
+}
+
+/* Custom cursor in draw mode */
+.cursor-draw .leaflet-container {
+  cursor: crosshair;
+}
+.cursor-station .leaflet-container {
+  cursor: copy;
+}
