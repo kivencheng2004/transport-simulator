@@ -1,7 +1,20 @@
 import { useRef } from "react";
 import { useWorldStore } from "../../store/useWorldStore";
-import type { Company, Line, Station } from "../../types";
-import { LINE_PALETTE } from "../../constants";
+import type {
+  Company,
+  CustomVehicle,
+  Line,
+  LineClassId,
+  Station,
+  VerticalLevel,
+} from "../../types";
+import {
+  LINE_CLASSES,
+  LINE_CLASS_BY_ID,
+  LINE_PALETTE,
+  REAL_VEHICLE_BY_ID,
+  VERTICAL_LEVELS,
+} from "../../constants";
 import { fileToDownscaledDataURL } from "../../utils/image";
 import { CompanyBadge } from "./CompanyPanel";
 
@@ -43,6 +56,10 @@ export function Inspector() {
     const station = stations.find((st) => st.id === selection.id);
     if (!station) return <NotFound />;
     return <StationForm station={station} />;
+  }
+
+  if (selection.kind === "vehicle") {
+    return <VehicleFormPanel vehicleId={selection.id} />;
   }
 
   return null;
@@ -233,6 +250,77 @@ function LineForm({ line }: { line: Line }) {
         />
       </Field>
 
+      <Field label="线路类型">
+        <select
+          value={line.classId}
+          onChange={(e) =>
+            updateLine(line.id, { classId: e.target.value as LineClassId })
+          }
+          className="w-full rounded-md border border-border bg-panel px-2 py-1.5 text-sm text-ink focus:border-accent focus:outline-none"
+        >
+          {LINE_CLASSES.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+        <span className="mt-1 block text-[10px] leading-snug text-inkMuted">
+          {LINE_CLASS_BY_ID[line.classId].description}
+          {(line.classId === "highspeed" ||
+            line.classId === "intercity" ||
+            line.classId === "maglev") &&
+            " · 该类别在地图上会渲染额外的白色描边"}
+          {line.classId === "ferry" && " · 在地图上以虚点线显示"}
+        </span>
+      </Field>
+
+      <Field label="所处高度">
+        <div className="flex flex-col gap-2">
+          <div className="flex gap-1 rounded-md border border-border bg-panelMuted p-0.5">
+            {VERTICAL_LEVELS.map((lv) => (
+              <button
+                key={lv.id}
+                type="button"
+                onClick={() =>
+                  updateLine(line.id, { verticalLevel: lv.id as VerticalLevel })
+                }
+                className={[
+                  "flex-1 rounded px-2 py-1 text-xs font-medium transition",
+                  line.verticalLevel === lv.id
+                    ? "bg-panel text-ink shadow-sm"
+                    : "text-inkMuted hover:text-ink",
+                ].join(" ")}
+              >
+                {lv.label}
+              </button>
+            ))}
+          </div>
+          {line.verticalLevel !== "ground" ? (
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min={0}
+                step={1}
+                value={line.elevationMeters ?? ""}
+                onChange={(e) =>
+                  updateLine(line.id, {
+                    elevationMeters:
+                      e.target.value === "" ? undefined : Number(e.target.value),
+                  })
+                }
+                placeholder={line.verticalLevel === "elevated" ? "高度" : "埋深"}
+                className="w-full rounded-md border border-border bg-panel px-2 py-1.5 text-sm text-ink focus:border-accent focus:outline-none"
+              />
+              <span className="shrink-0 text-xs text-inkMuted">米</span>
+            </div>
+          ) : (
+            <span className="text-[10px] leading-snug text-inkMuted">
+              地面线路无需填写高度
+            </span>
+          )}
+        </div>
+      </Field>
+
       <div className="rounded-md border border-border bg-panelMuted p-2 text-xs text-inkMuted">
         <div className="mb-0.5">
           <strong className="text-ink">{line.path.length}</strong> 个路径节点 ·{" "}
@@ -411,6 +499,273 @@ function StationForm({ station }: { station: Station }) {
           className="w-full rounded-md border border-danger px-3 py-1.5 text-xs font-medium text-danger hover:bg-red-50"
         >
           删除站点
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// =======================
+// Custom vehicle form
+// =======================
+
+function VehicleFormPanel({ vehicleId }: { vehicleId: string }) {
+  const vehicle = useWorldStore((s) =>
+    s.customVehicles.find((v) => v.id === vehicleId),
+  );
+  if (!vehicle) return <NotFound />;
+  return <VehicleForm vehicle={vehicle} />;
+}
+
+function VehicleForm({ vehicle }: { vehicle: CustomVehicle }) {
+  const companies = useWorldStore((s) => s.companies);
+  const updateCustomVehicle = useWorldStore((s) => s.updateCustomVehicle);
+  const deleteCustomVehicle = useWorldStore((s) => s.deleteCustomVehicle);
+
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const baseModel = vehicle.baseModelId
+    ? REAL_VEHICLE_BY_ID[vehicle.baseModelId]
+    : undefined;
+
+  const onImageFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await fileToDownscaledDataURL(file, 640, "image/jpeg");
+      updateCustomVehicle(vehicle.id, { image: dataUrl });
+    } catch (err) {
+      window.alert("上传失败：" + (err as Error).message);
+    } finally {
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  return (
+    <div className="space-y-3 p-3">
+      <SectionTitle>车辆信息</SectionTitle>
+
+      <Field label="车辆图片">
+        <div className="flex flex-col gap-2">
+          {vehicle.image ? (
+            <img
+              src={vehicle.image}
+              alt={vehicle.name}
+              className="w-full rounded-md border border-border object-contain"
+              style={{ maxHeight: 160, background: "#f6f7f9" }}
+            />
+          ) : (
+            <div className="flex h-24 w-full items-center justify-center rounded-md border border-dashed border-border bg-panelMuted text-[11px] text-inkMuted">
+              暂无图片
+            </div>
+          )}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="flex-1 rounded-md border border-border bg-panel px-2.5 py-1 text-xs font-medium text-ink hover:bg-panelMuted"
+            >
+              {vehicle.image ? "替换图片" : "上传图片"}
+            </button>
+            {vehicle.image && (
+              <button
+                type="button"
+                onClick={() =>
+                  updateCustomVehicle(vehicle.id, { image: undefined })
+                }
+                className="rounded-md border border-border bg-panel px-2.5 py-1 text-xs font-medium text-inkMuted hover:bg-panelMuted"
+              >
+                移除
+              </button>
+            )}
+          </div>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={onImageFile}
+          />
+        </div>
+      </Field>
+
+      {baseModel && (
+        <div className="rounded-md border border-border bg-panelMuted p-2 text-[11px] leading-relaxed text-inkMuted">
+          基于真实车型 <strong className="text-ink">{baseModel.name}</strong>
+          （{baseModel.manufacturer}）
+        </div>
+      )}
+
+      <Field label="车辆名称">
+        <input
+          type="text"
+          value={vehicle.name}
+          onChange={(e) =>
+            updateCustomVehicle(vehicle.id, { name: e.target.value })
+          }
+          className="w-full rounded-md border border-border bg-panel px-2 py-1.5 text-sm text-ink focus:border-accent focus:outline-none"
+        />
+      </Field>
+
+      <Field label="所属公司">
+        <select
+          value={vehicle.companyId ?? ""}
+          onChange={(e) =>
+            updateCustomVehicle(vehicle.id, {
+              companyId: e.target.value || undefined,
+            })
+          }
+          className="w-full rounded-md border border-border bg-panel px-2 py-1.5 text-sm text-ink focus:border-accent focus:outline-none"
+        >
+          <option value="">（未指定）</option>
+          {companies.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+
+      <Field label="车辆类别">
+        <select
+          value={vehicle.classId}
+          onChange={(e) =>
+            updateCustomVehicle(vehicle.id, {
+              classId: e.target.value as LineClassId,
+            })
+          }
+          className="w-full rounded-md border border-border bg-panel px-2 py-1.5 text-sm text-ink focus:border-accent focus:outline-none"
+        >
+          {LINE_CLASSES.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="最高速度 (km/h)">
+          <input
+            type="number"
+            min={0}
+            value={vehicle.maxSpeedKmh}
+            onChange={(e) =>
+              updateCustomVehicle(vehicle.id, {
+                maxSpeedKmh: Number(e.target.value) || 0,
+              })
+            }
+            className="w-full rounded-md border border-border bg-panel px-2 py-1.5 text-sm text-ink focus:border-accent focus:outline-none"
+          />
+        </Field>
+        <Field label="编组节数">
+          <input
+            type="number"
+            min={1}
+            value={vehicle.carCount}
+            onChange={(e) =>
+              updateCustomVehicle(vehicle.id, {
+                carCount: Number(e.target.value) || 1,
+              })
+            }
+            className="w-full rounded-md border border-border bg-panel px-2 py-1.5 text-sm text-ink focus:border-accent focus:outline-none"
+          />
+        </Field>
+        <Field label="总长 (m)">
+          <input
+            type="number"
+            min={0}
+            step="0.5"
+            value={vehicle.totalLengthM}
+            onChange={(e) =>
+              updateCustomVehicle(vehicle.id, {
+                totalLengthM: Number(e.target.value) || 0,
+              })
+            }
+            className="w-full rounded-md border border-border bg-panel px-2 py-1.5 text-sm text-ink focus:border-accent focus:outline-none"
+          />
+        </Field>
+        <Field label="载客量 (人)">
+          <input
+            type="number"
+            min={0}
+            value={vehicle.capacity}
+            onChange={(e) =>
+              updateCustomVehicle(vehicle.id, {
+                capacity: Number(e.target.value) || 0,
+              })
+            }
+            className="w-full rounded-md border border-border bg-panel px-2 py-1.5 text-sm text-ink focus:border-accent focus:outline-none"
+          />
+        </Field>
+        <Field label="车宽 (m)">
+          <input
+            type="number"
+            min={0}
+            step="0.05"
+            value={vehicle.widthM ?? ""}
+            onChange={(e) =>
+              updateCustomVehicle(vehicle.id, {
+                widthM:
+                  e.target.value === "" ? undefined : Number(e.target.value),
+              })
+            }
+            className="w-full rounded-md border border-border bg-panel px-2 py-1.5 text-sm text-ink focus:border-accent focus:outline-none"
+          />
+        </Field>
+        <Field label="车高 (m)">
+          <input
+            type="number"
+            min={0}
+            step="0.05"
+            value={vehicle.heightM ?? ""}
+            onChange={(e) =>
+              updateCustomVehicle(vehicle.id, {
+                heightM:
+                  e.target.value === "" ? undefined : Number(e.target.value),
+              })
+            }
+            className="w-full rounded-md border border-border bg-panel px-2 py-1.5 text-sm text-ink focus:border-accent focus:outline-none"
+          />
+        </Field>
+      </div>
+
+      <Field label="座位数（可选）">
+        <input
+          type="number"
+          min={0}
+          value={vehicle.seatedCapacity ?? ""}
+          onChange={(e) =>
+            updateCustomVehicle(vehicle.id, {
+              seatedCapacity:
+                e.target.value === "" ? undefined : Number(e.target.value),
+            })
+          }
+          className="w-full rounded-md border border-border bg-panel px-2 py-1.5 text-sm text-ink focus:border-accent focus:outline-none"
+        />
+      </Field>
+
+      <Field label="描述">
+        <textarea
+          value={vehicle.description ?? ""}
+          rows={3}
+          onChange={(e) =>
+            updateCustomVehicle(vehicle.id, { description: e.target.value })
+          }
+          className="w-full resize-none rounded-md border border-border bg-panel px-2 py-1.5 text-sm text-ink focus:border-accent focus:outline-none"
+          placeholder="可写车辆背景设定..."
+        />
+      </Field>
+
+      <div className="border-t border-border pt-3">
+        <button
+          onClick={() => {
+            if (window.confirm(`删除车辆「${vehicle.name}」？`)) {
+              deleteCustomVehicle(vehicle.id);
+            }
+          }}
+          className="w-full rounded-md border border-danger px-3 py-1.5 text-xs font-medium text-danger hover:bg-red-50"
+        >
+          删除车辆
         </button>
       </div>
     </div>

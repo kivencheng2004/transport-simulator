@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useWorldStore } from "../../store/useWorldStore";
 import { CompanyBadge } from "./CompanyPanel";
+import { LINE_CLASS_BY_ID } from "../../constants";
 
 export function LinePanel() {
   const companies = useWorldStore((s) => s.companies);
@@ -85,10 +86,20 @@ export function LinePanel() {
                           {l.code}
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium text-ink">
-                            {l.name}
+                          <span className="flex items-center gap-1.5">
+                            <span className="truncate text-sm font-medium text-ink">
+                              {l.name}
+                            </span>
+                            <span className="shrink-0 rounded bg-panelMuted px-1 py-0.5 text-[9px] font-medium text-inkMuted">
+                              {LINE_CLASS_BY_ID[l.classId].label}
+                            </span>
+                            {l.verticalLevel !== "ground" && (
+                              <span className="shrink-0 rounded bg-panelMuted px-1 py-0.5 text-[9px] font-medium text-inkMuted">
+                                {l.verticalLevel === "elevated" ? "高架" : "地下"}
+                              </span>
+                            )}
                           </span>
-                          <span className="block truncate text-xs text-inkMuted">
+                          <span className="mt-0.5 block truncate text-xs text-inkMuted">
                             {company?.name ?? "（无归属公司）"} · {l.path.length}{" "}
                             节点 · {l.stationIds.length} 站
                           </span>

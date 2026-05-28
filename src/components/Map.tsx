@@ -3,10 +3,13 @@ import * as L from "leaflet";
 import { useWorldStore } from "../store/useWorldStore";
 import type { LatLng, Line, Station } from "../types";
 import { closestPointOnPath } from "../utils/geo";
-import { BASE_LAYERS, OVERLAYS } from "../constants";
-
-const DEFAULT_CENTER: [number, number] = [35.6812, 139.7671]; // Tokyo Station
-const DEFAULT_ZOOM = 12;
+import {
+  BASE_LAYERS,
+  DEFAULT_CENTER,
+  DEFAULT_ZOOM,
+  LINE_CLASS_BY_ID,
+  OVERLAYS,
+} from "../constants";
 
 /**
  * Interactive map editor. Renders all lines, stations, and editing handles
@@ -24,7 +27,11 @@ export function MapView() {
   const mapRef = useRef<L.Map | null>(null);
 
   // Layer registries, keyed by entity ID.
+  // A line is rendered as up to two polylines — a wider "halo" stroke under
+  // a narrower colored stroke — so high-speed and elevated lines can have a
+  // double-line look without breaking station hit-testing.
   const lineLayersRef = useRef<Map<string, L.Polyline>>(new Map());
+  const lineHaloLayersRef = useRef<Map<string, L.Polyline>>(new Map());
   const lineLabelsRef = useRef<Map<string, L.Marker>>(new Map());
   const stationLayersRef = useRef<Map<string, L.CircleMarker>>(new Map());
   const stationLabelsRef = useRef<Map<string, L.Marker>>(new Map());
@@ -45,6 +52,13 @@ export function MapView() {
       zoomControl: true,
       preferCanvas: false,
     });
+
+    // Custom panes ensure halos sit below colored line strokes and that
+    // vertex handles always sit above everything else during drawing.
+    map.createPane("transit-halos");
+    map.getPane("transit-halos")!.style.zIndex = "350";
+    map.createPane("transit-lines");
+    map.getPane("transit-lines")!.style.zIndex = "400";
 
     // Initial base/overlay layers are applied through the same subscriber
     // that handles future setting changes — see below.
@@ -135,6 +149,7 @@ export function MapView() {
       map.remove();
       mapRef.current = null;
       lineLayersRef.current.clear();
+      lineHaloLayersRef.current.clear();
       lineLabelsRef.current.clear();
       stationLayersRef.current.clear();
       stationLabelsRef.current.clear();
@@ -148,7 +163,13 @@ export function MapView() {
     return useWorldStore.subscribe((state) => {
       const map = mapRef.current;
       if (!map) return;
-      syncLines(map, state.lines, lineLayersRef.current, lineLabelsRef.current);
+      syncLines(
+        map,
+        state.lines,
+        lineLayersRef.current,
+        lineHaloLayersRef.current,
+        lineLabelsRef.current,
+      );
       syncStations(
         map,
         state.stations,
@@ -183,7 +204,13 @@ export function MapView() {
     const map = mapRef.current;
     if (!map) return;
     const state = useWorldStore.getState();
-    syncLines(map, state.lines, lineLayersRef.current, lineLabelsRef.current);
+    syncLines(
+      map,
+      state.lines,
+      lineLayersRef.current,
+      lineHaloLayersRef.current,
+      lineLabelsRef.current,
+    );
     syncStations(
       map,
       state.stations,
@@ -206,10 +233,44 @@ export function MapView() {
 // Sync helpers
 // =======================
 
+/**
+ * Compute the rendering parameters for a line given its class + vertical
+ * level. Centralised here so the same recipe drives both the map preview and
+ * the poster export (poster has its own renderer but follows the same rules).
+ */
+function styleForLine(line: Line): {
+  weight: number;
+  haloWeight: number;
+  hasHalo: boolean;
+  dashArray?: string;
+} {
+  const classDef = LINE_CLASS_BY_ID[line.classId];
+  const baseWeight = 5;
+  const weight = baseWeight * classDef.widthMultiplier;
+
+  // Halo: enabled for classes that explicitly want one (high-speed, intercity,
+  // maglev) OR for elevated lines — the halo gives the floating-track look.
+  const hasHalo = classDef.hasHalo || line.verticalLevel === "elevated";
+  const haloWeight = weight + (line.verticalLevel === "elevated" ? 5 : 3);
+
+  // Dash pattern resolution: ferry's dotted pattern (from classDef) overrides
+  // everything; otherwise underground lines get the dashed-line metro look.
+  let dashArray: string | undefined;
+  if (classDef.dashPattern) {
+    dashArray = classDef.dashPattern;
+  } else if (line.verticalLevel === "underground") {
+    // Scale dash with weight so the dashes stay legible at any zoom level.
+    dashArray = `${(weight * 1.6).toFixed(1)},${(weight * 1.2).toFixed(1)}`;
+  }
+
+  return { weight, haloWeight, hasHalo, dashArray };
+}
+
 function syncLines(
   map: L.Map,
   lines: Line[],
   lineLayers: Map<string, L.Polyline>,
+  haloLayers: Map<string, L.Polyline>,
   lineLabels: Map<string, L.Marker>,
 ) {
   const present = new Set(lines.map((l) => l.id));
@@ -219,6 +280,12 @@ function syncLines(
     if (!present.has(id)) {
       layer.remove();
       lineLayers.delete(id);
+    }
+  }
+  for (const [id, layer] of haloLayers) {
+    if (!present.has(id)) {
+      layer.remove();
+      haloLayers.delete(id);
     }
   }
   for (const [id, label] of lineLabels) {
@@ -231,14 +298,43 @@ function syncLines(
   // Add / update.
   for (const line of lines) {
     const latlngs = line.path.map((p) => [p.lat, p.lng] as [number, number]);
+    const style = styleForLine(line);
+
+    // ----- Halo (rendered in its own pane so it always sits below mains) -----
+    let halo = haloLayers.get(line.id);
+    if (style.hasHalo) {
+      if (!halo) {
+        halo = L.polyline(latlngs, {
+          color: "#ffffff",
+          weight: style.haloWeight,
+          opacity: 0.95,
+          lineCap: "round",
+          lineJoin: "round",
+          pane: "transit-halos",
+          interactive: false,
+        });
+        halo.addTo(map);
+        haloLayers.set(line.id, halo);
+      } else {
+        halo.setLatLngs(latlngs);
+        halo.setStyle({ weight: style.haloWeight });
+      }
+    } else if (halo) {
+      halo.remove();
+      haloLayers.delete(line.id);
+    }
+
+    // ----- Main colored line -----
     let layer = lineLayers.get(line.id);
     if (!layer) {
       layer = L.polyline(latlngs, {
         color: line.color,
-        weight: 5,
-        opacity: 0.9,
-        lineCap: "round",
+        weight: style.weight,
+        opacity: 0.95,
+        lineCap: style.dashArray ? "butt" : "round",
         lineJoin: "round",
+        dashArray: style.dashArray,
+        pane: "transit-lines",
         // We dispatch behavior ourselves based on current tool — never let the
         // map click handler also fire, otherwise selecting a line in `select`
         // mode immediately clears the selection again via the empty-map click.
@@ -262,10 +358,15 @@ function syncLines(
       lineLayers.set(line.id, layer);
     } else {
       layer.setLatLngs(latlngs);
-      layer.setStyle({ color: line.color });
+      layer.setStyle({
+        color: line.color,
+        weight: style.weight,
+        dashArray: style.dashArray,
+        lineCap: style.dashArray ? "butt" : "round",
+      });
     }
 
-    // Label at midpoint of polyline (only if we have at least 2 vertices).
+    // ----- Midpoint label -----
     if (line.path.length >= 2) {
       const mid = line.path[Math.floor(line.path.length / 2)];
       let label = lineLabels.get(line.id);

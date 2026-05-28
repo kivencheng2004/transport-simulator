@@ -2,15 +2,18 @@ import { create } from "zustand";
 import { nanoid } from "nanoid";
 import type {
   Company,
+  CustomVehicle,
   LatLng,
   Line,
+  LineClassId,
   Selection,
   Station,
   Tool,
+  VerticalLevel,
   WorldSnapshot,
 } from "../types";
 import { arcLengthAt, closestPointOnPath } from "../utils/geo";
-import { defaultLineColor } from "../constants";
+import { defaultLineColor, REAL_VEHICLE_BY_ID } from "../constants";
 
 const STORAGE_KEY = "transport-simulator.world.v1";
 
@@ -68,6 +71,7 @@ interface WorldState {
   companies: Company[];
   lines: Line[];
   stations: Station[];
+  customVehicles: CustomVehicle[];
 
   // ---- Editor state ----
   tool: Tool;
@@ -115,42 +119,108 @@ interface WorldState {
   updateStation: (id: string, patch: Partial<Station>) => void;
   deleteStation: (id: string) => void;
 
+  // ---- Actions: custom vehicles ----
+  /**
+   * Create a fictional vehicle. If `baseModelId` is provided, the new vehicle
+   * is pre-populated with that real model's spec sheet; the caller can then
+   * tweak any field freely.
+   */
+  addCustomVehicle: (input?: {
+    baseModelId?: string;
+    overrides?: Partial<CustomVehicle>;
+  }) => CustomVehicle;
+  updateCustomVehicle: (id: string, patch: Partial<CustomVehicle>) => void;
+  deleteCustomVehicle: (id: string) => void;
+
   // ---- Persistence / IO ----
   exportSnapshot: () => WorldSnapshot;
-  importSnapshot: (snapshot: WorldSnapshot) => void;
+  importSnapshot: (snapshot: WorldSnapshot | LegacyV1Snapshot) => void;
   resetWorld: () => void;
 }
 
-function emptySnapshot(): Pick<WorldState, "companies" | "lines" | "stations"> {
-  return { companies: [], lines: [], stations: [] };
+/**
+ * v1 snapshot shape, kept here only for import-migration. We don't reference
+ * it elsewhere; new code always uses the v2 shape.
+ */
+interface LegacyV1Snapshot {
+  version: 1;
+  exportedAt: number;
+  companies: Company[];
+  // v1 lines lacked classId / verticalLevel — they're added during migration.
+  lines: Array<Omit<Line, "classId" | "verticalLevel"> & {
+    classId?: LineClassId;
+    verticalLevel?: VerticalLevel;
+  }>;
+  stations: Station[];
 }
 
-function loadFromStorage(): Pick<WorldState, "companies" | "lines" | "stations"> {
+type PersistedWorld = Pick<
+  WorldState,
+  "companies" | "lines" | "stations" | "customVehicles"
+>;
+
+function emptySnapshot(): PersistedWorld {
+  return { companies: [], lines: [], stations: [], customVehicles: [] };
+}
+
+/**
+ * Bring a snapshot of any supported version up to the current shape so the
+ * rest of the codebase only has to handle one schema. The migration is
+ * idempotent — running it on an already-current snapshot is a no-op.
+ */
+function migrate(raw: unknown): PersistedWorld {
+  if (!raw || typeof raw !== "object") return emptySnapshot();
+  const snap = raw as Partial<WorldSnapshot> & Partial<LegacyV1Snapshot>;
+
+  const companies = Array.isArray(snap.companies) ? snap.companies : [];
+  const stations = Array.isArray(snap.stations) ? snap.stations : [];
+  const customVehicles = Array.isArray(
+    (snap as Partial<WorldSnapshot>).customVehicles,
+  )
+    ? (snap as Partial<WorldSnapshot>).customVehicles!
+    : [];
+
+  const lines = Array.isArray(snap.lines)
+    ? snap.lines.map((l) => ({
+        ...l,
+        classId: (l as Line).classId ?? ("metro" as LineClassId),
+        verticalLevel:
+          (l as Line).verticalLevel ?? ("ground" as VerticalLevel),
+      }))
+    : [];
+
+  return {
+    companies,
+    // The cast is safe — `migrate` is the only place we materialize the union
+    // and we've just ensured every line has the new required fields.
+    lines: lines as Line[],
+    stations,
+    customVehicles,
+  };
+}
+
+function loadFromStorage(): PersistedWorld {
   if (typeof window === "undefined") return emptySnapshot();
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return emptySnapshot();
-    const parsed = JSON.parse(raw) as WorldSnapshot;
-    if (parsed?.version !== 1) return emptySnapshot();
-    return {
-      companies: parsed.companies ?? [],
-      lines: parsed.lines ?? [],
-      stations: parsed.stations ?? [],
-    };
+    const parsed = JSON.parse(raw);
+    return migrate(parsed);
   } catch (err) {
     console.warn("Failed to load world from storage:", err);
     return emptySnapshot();
   }
 }
 
-function persist(state: Pick<WorldState, "companies" | "lines" | "stations">) {
+function persist(state: PersistedWorld) {
   if (typeof window === "undefined") return;
   const snapshot: WorldSnapshot = {
-    version: 1,
+    version: 2,
     exportedAt: Date.now(),
     companies: state.companies,
     lines: state.lines,
     stations: state.stations,
+    customVehicles: state.customVehicles,
   };
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
@@ -267,6 +337,11 @@ export const useWorldStore = create<WorldState>((set, get) => {
           s.activeLineId && lineIdsRemoved.has(s.activeLineId)
             ? null
             : s.activeLineId;
+        // Vehicles that referenced the deleted company become unowned, not
+        // deleted — a vehicle model can plausibly outlive its operator.
+        const customVehicles = s.customVehicles.map((v) =>
+          v.companyId === id ? { ...v, companyId: undefined } : v,
+        );
         const sel = s.selection;
         const stationGone =
           sel.kind === "station" && !stations.find((st) => st.id === sel.id);
@@ -280,6 +355,7 @@ export const useWorldStore = create<WorldState>((set, get) => {
           companies: s.companies.filter((c) => c.id !== id),
           lines: remainingLines,
           stations,
+          customVehicles,
           activeLineId,
           selection,
         };
@@ -288,6 +364,7 @@ export const useWorldStore = create<WorldState>((set, get) => {
           companies: next.companies,
           lines: next.lines,
           stations: next.stations,
+          customVehicles: next.customVehicles,
           activeLineId,
           selection,
         };
@@ -307,6 +384,9 @@ export const useWorldStore = create<WorldState>((set, get) => {
         color: input?.color ?? defaultLineColor(lineSeed),
         path: input?.path ?? [],
         stationIds: input?.stationIds ?? [],
+        classId: input?.classId ?? "metro",
+        verticalLevel: input?.verticalLevel ?? "ground",
+        elevationMeters: input?.elevationMeters,
         createdAt: Date.now(),
       };
       set((s) => {
@@ -476,32 +556,82 @@ export const useWorldStore = create<WorldState>((set, get) => {
       });
     },
 
+    // ---- custom vehicles ----
+    addCustomVehicle: (input) => {
+      const base = input?.baseModelId
+        ? REAL_VEHICLE_BY_ID[input.baseModelId]
+        : undefined;
+      const vehicle: CustomVehicle = {
+        id: nanoid(8),
+        baseModelId: base?.id,
+        name: input?.overrides?.name ?? (base ? `${base.name}（改）` : "新型车辆"),
+        companyId: input?.overrides?.companyId,
+        classId: input?.overrides?.classId ?? base?.classId ?? "metro",
+        maxSpeedKmh: input?.overrides?.maxSpeedKmh ?? base?.maxSpeedKmh ?? 100,
+        carCount: input?.overrides?.carCount ?? base?.carCount ?? 6,
+        totalLengthM: input?.overrides?.totalLengthM ?? base?.totalLengthM ?? 120,
+        widthM: input?.overrides?.widthM ?? base?.widthM,
+        heightM: input?.overrides?.heightM ?? base?.heightM,
+        capacity: input?.overrides?.capacity ?? base?.capacity ?? 1000,
+        seatedCapacity:
+          input?.overrides?.seatedCapacity ?? base?.seatedCapacity,
+        image: input?.overrides?.image,
+        description:
+          input?.overrides?.description ?? (base ? base.description : undefined),
+        createdAt: Date.now(),
+      };
+      set((s) => {
+        const customVehicles = [...s.customVehicles, vehicle];
+        const next = { ...s, customVehicles };
+        persist(next);
+        return { customVehicles };
+      });
+      return vehicle;
+    },
+
+    updateCustomVehicle: (id, patch) => {
+      set((s) => {
+        const customVehicles = s.customVehicles.map((v) =>
+          v.id === id ? { ...v, ...patch } : v,
+        );
+        const next = { ...s, customVehicles };
+        persist(next);
+        return { customVehicles };
+      });
+    },
+
+    deleteCustomVehicle: (id) => {
+      set((s) => {
+        const customVehicles = s.customVehicles.filter((v) => v.id !== id);
+        const selection: Selection =
+          s.selection.kind === "vehicle" && s.selection.id === id
+            ? { kind: "none" }
+            : s.selection;
+        const next = { ...s, customVehicles, selection };
+        persist(next);
+        return { customVehicles, selection };
+      });
+    },
+
     // ---- persistence / IO ----
     exportSnapshot: () => {
-      const { companies, lines, stations } = get();
+      const { companies, lines, stations, customVehicles } = get();
       return {
-        version: 1,
+        version: 2,
         exportedAt: Date.now(),
         companies,
         lines,
         stations,
+        customVehicles,
       };
     },
 
     importSnapshot: (snapshot) => {
-      if (snapshot.version !== 1) {
-        console.warn("Unsupported snapshot version:", snapshot.version);
-        return;
-      }
+      const migrated = migrate(snapshot);
       set(() => {
-        const next = {
-          companies: snapshot.companies ?? [],
-          lines: snapshot.lines ?? [],
-          stations: snapshot.stations ?? [],
-        };
-        persist(next);
+        persist(migrated);
         return {
-          ...next,
+          ...migrated,
           tool: "select" as Tool,
           activeLineId: null,
           selection: { kind: "none" } as Selection,

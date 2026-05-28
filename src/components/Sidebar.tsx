@@ -2,9 +2,10 @@ import { useState } from "react";
 import { useWorldStore } from "../store/useWorldStore";
 import { CompanyPanel } from "./panels/CompanyPanel";
 import { LinePanel } from "./panels/LinePanel";
+import { VehiclePanel } from "./panels/VehiclePanel";
 import { Inspector } from "./panels/Inspector";
 
-type Tab = "companies" | "lines" | "inspector";
+type Tab = "companies" | "lines" | "vehicles" | "inspector";
 
 /**
  * Three-tab side panel. Companies and Lines are list-views you build the
@@ -39,6 +40,14 @@ export function Sidebar() {
           }}
         />
         <TabButton
+          label="车辆"
+          active={effectiveTab === "vehicles"}
+          onClick={() => {
+            setTab("vehicles");
+            useWorldStore.getState().select({ kind: "none" });
+          }}
+        />
+        <TabButton
           label="详情"
           active={effectiveTab === "inspector"}
           disabled={selection.kind === "none"}
@@ -49,6 +58,7 @@ export function Sidebar() {
       <div className="thin-scroll flex-1 overflow-y-auto">
         {effectiveTab === "companies" && <CompanyPanel />}
         {effectiveTab === "lines" && <LinePanel />}
+        {effectiveTab === "vehicles" && <VehiclePanel />}
         {effectiveTab === "inspector" && <Inspector />}
       </div>
 

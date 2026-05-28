@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useWorldStore } from "../store/useWorldStore";
 import type { WorldSnapshot } from "../types";
-import { APP_NAME, APP_VERSION } from "../constants";
+import { APP_CREDITS, APP_NAME, APP_VERSION } from "../constants";
 import { PosterExportDialog } from "./PosterExportDialog";
 
 /**
@@ -52,12 +52,17 @@ export function Toolbar() {
     file
       .text()
       .then((text) => {
-        const parsed = JSON.parse(text) as WorldSnapshot;
-        if (parsed?.version !== 1) {
+        const parsed = JSON.parse(text) as Partial<WorldSnapshot>;
+        // Accept any snapshot that has a recognised top-level shape; the
+        // store will migrate v1 → current automatically.
+        if (
+          parsed?.version !== 2 &&
+          (parsed as { version?: number })?.version !== 1
+        ) {
           window.alert("不支持的存档版本");
           return;
         }
-        importSnapshot(parsed);
+        importSnapshot(parsed as WorldSnapshot);
       })
       .catch((err) => {
         console.error(err);
@@ -71,11 +76,14 @@ export function Toolbar() {
   return (
     <div className="flex h-12 items-center justify-between border-b border-border bg-panel px-4 shadow-panel">
       <div className="flex items-center gap-2">
-        <div className="mr-2 flex items-baseline gap-2">
+        <div className="mr-2 flex items-baseline gap-2" title={`by ${APP_CREDITS}`}>
           <span className="inline-block h-2.5 w-2.5 translate-y-[-1px] rounded-full bg-accent" />
           <span className="text-sm font-semibold text-ink">{APP_NAME}</span>
           <span className="text-[10px] font-medium text-inkMuted">
             v{APP_VERSION}
+          </span>
+          <span className="text-[10px] font-medium text-inkMuted">
+            · by {APP_CREDITS}
           </span>
         </div>
 

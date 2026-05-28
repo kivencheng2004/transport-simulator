@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useWorldStore } from "../store/useWorldStore";
 import { renderPoster, type PosterOptions } from "../utils/poster";
+import { BASE_LAYERS, OVERLAYS } from "../constants";
 
 interface SizePreset {
   id: string;
@@ -24,6 +25,10 @@ const BG_PRESETS = [
   { id: "ink", label: "深墨", color: "#0f172a" },
 ];
 
+type Scope =
+  | { kind: "region" }
+  | { kind: "company"; companyId: string };
+
 /**
  * Modal dialog for composing and exporting a poster image of the network.
  *
@@ -35,11 +40,43 @@ export function PosterExportDialog({ onClose }: { onClose: () => void }) {
   const companies = useWorldStore((s) => s.companies);
   const lines = useWorldStore((s) => s.lines);
   const stations = useWorldStore((s) => s.stations);
+  const mapSettings = useWorldStore((s) => s.mapSettings);
 
-  const defaultTitle = useMemo(
-    () => (companies[0]?.name ? `${companies[0].name} 线网图` : "线网图"),
-    [companies],
-  );
+  // ---- Scope ----
+  const [scope, setScope] = useState<Scope>({ kind: "region" });
+
+  const scopedLines = useMemo(() => {
+    if (scope.kind === "company") {
+      return lines.filter((l) => l.companyId === scope.companyId);
+    }
+    return lines;
+  }, [scope, lines]);
+
+  const scopedStations = useMemo(() => {
+    if (scope.kind === "region") return stations;
+    const lineIds = new Set(scopedLines.map((l) => l.id));
+    return stations.filter((st) => st.lineIds.some((id) => lineIds.has(id)));
+  }, [scope, scopedLines, stations]);
+
+  const scopedCompanies = useMemo(() => {
+    if (scope.kind === "company") {
+      return companies.filter((c) => c.id === scope.companyId);
+    }
+    // Only include companies that have at least one line so the legend
+    // doesn't carry dead weight.
+    const usedCompanyIds = new Set(scopedLines.map((l) => l.companyId));
+    return companies.filter((c) => usedCompanyIds.has(c.id));
+  }, [scope, scopedLines, companies]);
+
+  // ---- Defaults ----
+  const defaultTitle = useMemo(() => {
+    if (scope.kind === "company") {
+      const c = companies.find((x) => x.id === scope.companyId);
+      return c ? `${c.name} 线网图` : "线网图";
+    }
+    return "线网图";
+  }, [scope, companies]);
+
   const defaultSubtitle = useMemo(() => {
     const d = new Date();
     return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
@@ -47,10 +84,30 @@ export function PosterExportDialog({ onClose }: { onClose: () => void }) {
 
   const [title, setTitle] = useState(defaultTitle);
   const [subtitle, setSubtitle] = useState(defaultSubtitle);
+  // Keep title in sync with scope when the user hasn't manually edited it.
+  const [titleManual, setTitleManual] = useState(false);
+  useEffect(() => {
+    if (!titleManual) setTitle(defaultTitle);
+  }, [defaultTitle, titleManual]);
+
   const [sizeId, setSizeId] = useState<string>(SIZE_PRESETS[0]!.id);
   const [background, setBackground] = useState<string>(BG_PRESETS[0]!.color);
   const [showLegend, setShowLegend] = useState(true);
   const [showStationLabels, setShowStationLabels] = useState(true);
+
+  // ---- Base map ----
+  const [includeBaseMap, setIncludeBaseMap] = useState(false);
+  const [baseLayerId, setBaseLayerId] = useState(() => {
+    // If the saved map setting is "blank" (no tiles), fall back to the first
+    // visual base map so the dropdown reflects an actual choice.
+    const saved = BASE_LAYERS.find((b) => b.id === mapSettings.baseLayerId);
+    if (saved && saved.url) return saved.id;
+    return BASE_LAYERS.find((b) => !!b.url)?.id ?? "positron";
+  });
+  const [baseLayerOpacity, setBaseLayerOpacity] = useState(
+    mapSettings.baseOpacity,
+  );
+  const [overlayIds, setOverlayIds] = useState<string[]>(mapSettings.overlayIds);
 
   const previewRef = useRef<HTMLCanvasElement | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -59,35 +116,53 @@ export function PosterExportDialog({ onClose }: { onClose: () => void }) {
   const size = SIZE_PRESETS.find((s) => s.id === sizeId) ?? SIZE_PRESETS[0]!;
   const aspectRatio = size.width / size.height;
 
-  // The preview canvas is sized to fit a fixed display width; we render at
-  // approximately the same pixel size as the display container for speed.
   const previewDisplayW = 720;
   const previewDisplayH = Math.round(previewDisplayW / aspectRatio);
 
-  // Build poster options. The preview uses a downscaled width for speed; the
-  // download uses the preset's full resolution. The render code scales fonts
-  // and stroke widths proportionally so both outputs look correct.
   const previewOpts: PosterOptions = useMemo(
     () => ({
       title,
       subtitle,
-      width: previewDisplayW * 1.5, // 1.5x oversample sharpens type on HiDPI.
+      width: previewDisplayW * 1.5,
       height: Math.round((previewDisplayW * 1.5) / aspectRatio),
       background,
       showLegend,
       showStationLabels,
-      margin: Math.round((previewDisplayW * 1.5) * 0.035),
+      margin: Math.round(previewDisplayW * 1.5 * 0.035),
+      includeBaseMap,
+      baseLayerId,
+      baseLayerOpacity,
+      overlayIds,
     }),
-    [title, subtitle, aspectRatio, background, showLegend, showStationLabels],
+    [
+      title,
+      subtitle,
+      aspectRatio,
+      background,
+      showLegend,
+      showStationLabels,
+      includeBaseMap,
+      baseLayerId,
+      baseLayerOpacity,
+      overlayIds,
+    ],
   );
 
-  // Re-render preview whenever options or world data change.
+  const world = useMemo(
+    () => ({
+      companies: scopedCompanies,
+      lines: scopedLines,
+      stations: scopedStations,
+    }),
+    [scopedCompanies, scopedLines, scopedStations],
+  );
+
   useEffect(() => {
     const canvas = previewRef.current;
     if (!canvas) return;
     let cancelled = false;
     setRendering(true);
-    renderPoster(canvas, previewOpts, { companies, lines, stations })
+    renderPoster(canvas, previewOpts, world)
       .catch((err) => console.error(err))
       .finally(() => {
         if (!cancelled) setRendering(false);
@@ -95,7 +170,7 @@ export function PosterExportDialog({ onClose }: { onClose: () => void }) {
     return () => {
       cancelled = true;
     };
-  }, [previewOpts, companies, lines, stations]);
+  }, [previewOpts, world]);
 
   const handleDownload = async () => {
     setExporting(true);
@@ -112,8 +187,12 @@ export function PosterExportDialog({ onClose }: { onClose: () => void }) {
           showLegend,
           showStationLabels,
           margin: Math.round(size.width * 0.035),
+          includeBaseMap,
+          baseLayerId,
+          baseLayerOpacity,
+          overlayIds,
         },
-        { companies, lines, stations },
+        world,
       );
       canvas.toBlob((blob) => {
         if (!blob) {
@@ -137,6 +216,12 @@ export function PosterExportDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const toggleOverlayId = (id: string) => {
+    setOverlayIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
   return (
     <div
       className="fixed inset-0 z-[500] flex items-center justify-center bg-slate-900/40 p-6"
@@ -147,7 +232,7 @@ export function PosterExportDialog({ onClose }: { onClose: () => void }) {
         onClick={(e) => e.stopPropagation()}
       >
         {/* ----- Left: controls ----- */}
-        <div className="thin-scroll flex w-[320px] shrink-0 flex-col overflow-y-auto border-r border-border bg-panelMuted">
+        <div className="thin-scroll flex w-[340px] shrink-0 flex-col overflow-y-auto border-r border-border bg-panelMuted">
           <header className="flex items-center justify-between border-b border-border bg-panel px-4 py-3">
             <h2 className="text-base font-semibold text-ink">导出线网海报</h2>
             <button
@@ -160,11 +245,57 @@ export function PosterExportDialog({ onClose }: { onClose: () => void }) {
           </header>
 
           <div className="space-y-4 p-4">
+            <Field label="范围">
+              <div className="mb-2 flex gap-1 rounded-md border border-border bg-panel p-0.5">
+                <ScopeButton
+                  active={scope.kind === "region"}
+                  onClick={() => setScope({ kind: "region" })}
+                >
+                  地区线路图
+                </ScopeButton>
+                <ScopeButton
+                  active={scope.kind === "company"}
+                  disabled={companies.length === 0}
+                  onClick={() =>
+                    setScope({
+                      kind: "company",
+                      companyId: companies[0]?.id ?? "",
+                    })
+                  }
+                >
+                  公司线路图
+                </ScopeButton>
+              </div>
+              {scope.kind === "company" && (
+                <select
+                  value={scope.companyId}
+                  onChange={(e) =>
+                    setScope({ kind: "company", companyId: e.target.value })
+                  }
+                  className="w-full rounded-md border border-border bg-panel px-2 py-1.5 text-sm text-ink focus:border-accent focus:outline-none"
+                >
+                  {companies.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <span className="mt-1 block text-[10px] leading-snug text-inkMuted">
+                {scope.kind === "region"
+                  ? "渲染所有公司、所有线路。"
+                  : "只渲染所选公司的线路与站点。"}
+              </span>
+            </Field>
+
             <Field label="标题">
               <input
                 type="text"
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  setTitleManual(true);
+                }}
                 className="w-full rounded-md border border-border bg-panel px-2 py-1.5 text-sm text-ink focus:border-accent focus:outline-none"
               />
             </Field>
@@ -231,11 +362,73 @@ export function PosterExportDialog({ onClose }: { onClose: () => void }) {
                 onChange={setShowLegend}
                 label="底部显示图例"
               />
+              <Checkbox
+                checked={includeBaseMap}
+                onChange={setIncludeBaseMap}
+                label="包含底图（与主界面同步样式）"
+              />
             </div>
 
+            {includeBaseMap && (
+              <div className="space-y-3 rounded-md border border-border bg-panel p-3">
+                <Field label="底图风格">
+                  <select
+                    value={baseLayerId}
+                    onChange={(e) => setBaseLayerId(e.target.value)}
+                    className="w-full rounded-md border border-border bg-panel px-2 py-1.5 text-sm text-ink"
+                  >
+                    {BASE_LAYERS.filter((b) => !!b.url).map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+
+                <Field label={`底图透明度 ${Math.round(baseLayerOpacity * 100)}%`}>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(baseLayerOpacity * 100)}
+                    onChange={(e) =>
+                      setBaseLayerOpacity(Number(e.target.value) / 100)
+                    }
+                    className="w-full accent-accent"
+                  />
+                </Field>
+
+                <Field label="叠加图层">
+                  <div className="space-y-1">
+                    {OVERLAYS.map((o) => (
+                      <label
+                        key={o.id}
+                        className="flex cursor-pointer items-center gap-2 text-xs"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={overlayIds.includes(o.id)}
+                          onChange={() => toggleOverlayId(o.id)}
+                          className="accent-accent"
+                        />
+                        <span className="text-ink">{o.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </Field>
+
+                <p className="text-[10px] leading-snug text-inkMuted">
+                  底图瓦片直接从 OSM / CARTO / OpenRailwayMap
+                  抓取并合成进图片，可能需要数秒。
+                  部分瓦片服务可能因 CORS 失败而留出空白。
+                </p>
+              </div>
+            )}
+
             <div className="rounded-md border border-border bg-panel p-2 text-[11px] leading-relaxed text-inkMuted">
-              输出 {size.width} × {size.height} 像素 PNG。
-              海报不包含底图瓦片，只渲染你的线网，便于做成清爽的展示图。
+              共 {scopedLines.length} 条线路 · {scopedStations.length} 个站点
+              <br />
+              输出 {size.width} × {size.height} 像素 PNG
             </div>
           </div>
 
@@ -315,5 +508,34 @@ function Checkbox({
       />
       <span>{label}</span>
     </label>
+  );
+}
+
+function ScopeButton({
+  active,
+  onClick,
+  disabled,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={[
+        "flex-1 rounded px-2 py-1 text-xs font-medium transition",
+        active
+          ? "bg-accent text-white"
+          : "text-inkMuted hover:bg-panelMuted hover:text-ink",
+        disabled ? "cursor-not-allowed opacity-50 hover:bg-transparent" : "",
+      ].join(" ")}
+    >
+      {children}
+    </button>
   );
 }
