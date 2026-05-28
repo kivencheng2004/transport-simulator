@@ -148,6 +148,12 @@ export function MapView() {
     return () => {
       map.remove();
       mapRef.current = null;
+      // Reset tile-layer refs so the next mount (e.g. React Strict Mode
+      // double-invoke) recreates them from scratch instead of skipping due
+      // to a stale baseLayerIdRef equality check.
+      baseLayerRef.current = null;
+      baseLayerIdRef.current = null;
+      overlayLayersRef.current.clear();
       lineLayersRef.current.clear();
       lineHaloLayersRef.current.clear();
       lineLabelsRef.current.clear();

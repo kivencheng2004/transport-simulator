@@ -122,6 +122,11 @@ export interface RealVehicle {
   capacity: number;
   seatedCapacity?: number;
   yearIntroduced?: number;
+  /**
+   * A well-known line / service where this vehicle is famous, e.g. "京沪高铁".
+   * Displayed as a secondary badge on vehicle cards.
+   */
+  famousLine?: string;
   /** Short blurb describing the vehicle. */
   description?: string;
 }

@@ -37,7 +37,8 @@ export function VehiclePanel() {
           !v.name.toLowerCase().includes(t) &&
           !(v.englishName ?? "").toLowerCase().includes(t) &&
           !v.manufacturer.toLowerCase().includes(t) &&
-          !v.origin.toLowerCase().includes(t)
+          !v.origin.toLowerCase().includes(t) &&
+          !(v.famousLine ?? "").toLowerCase().includes(t)
         ) {
           return false;
         }
@@ -177,43 +178,54 @@ function RealVehicleCard({ vehicle }: { vehicle: RealVehicle }) {
 
   return (
     <div className="rounded-md border border-border bg-panel">
-      <div className="flex items-start gap-3 px-3 py-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <span className="truncate text-sm font-medium text-ink">
+      <div className="px-3 py-2">
+        {/* Title row: 型号名 · 知名运用线路 */}
+        <div className="flex min-w-0 items-start gap-1.5">
+          <div className="min-w-0 flex-1">
+            <span className="break-words text-sm font-semibold text-ink">
               {vehicle.name}
             </span>
-            <ClassChip classId={vehicle.classId} />
+            {vehicle.famousLine && (
+              <span className="text-sm font-normal text-inkMuted">
+                {" · "}
+                <span className="text-accent">{vehicle.famousLine}</span>
+              </span>
+            )}
           </div>
-          <div className="mt-0.5 truncate text-[11px] text-inkMuted">
-            {vehicle.origin} · {vehicle.manufacturer}
-            {vehicle.yearIntroduced ? ` · ${vehicle.yearIntroduced}` : ""}
-          </div>
-          <div className="mt-1 grid grid-cols-3 gap-x-2 gap-y-0.5 text-[11px] text-inkMuted">
-            <span>
-              最高 <strong className="text-ink">{vehicle.maxSpeedKmh}</strong>{" "}
-              km/h
-            </span>
-            <span>
-              <strong className="text-ink">{vehicle.carCount}</strong> 节
-            </span>
-            <span>
-              全长 <strong className="text-ink">{vehicle.totalLengthM}</strong>{" "}
-              m
-            </span>
-            <span className="col-span-3">
-              载客 <strong className="text-ink">{vehicle.capacity}</strong> 人
-              {vehicle.seatedCapacity
-                ? `（座 ${vehicle.seatedCapacity}）`
-                : ""}
-            </span>
-          </div>
-          {vehicle.description && (
-            <p className="mt-1 text-[11px] leading-snug text-inkMuted">
-              {vehicle.description}
-            </p>
-          )}
+          <ClassChip classId={vehicle.classId} />
         </div>
+
+        {/* Origin / manufacturer / year */}
+        <div className="mt-0.5 truncate text-[11px] text-inkMuted">
+          {vehicle.origin} · {vehicle.manufacturer}
+          {vehicle.yearIntroduced ? ` · ${vehicle.yearIntroduced} 年` : ""}
+        </div>
+
+        {/* Key specs grid */}
+        <div className="mt-1.5 grid grid-cols-4 gap-x-1 gap-y-0.5 text-[11px]">
+          <div className="flex flex-col">
+            <span className="text-inkMuted">最高速</span>
+            <span className="font-semibold text-ink">{vehicle.maxSpeedKmh} km/h</span>
+          </div>
+          <div className="flex flex-col">
+            <span className="text-inkMuted">编组</span>
+            <span className="font-semibold text-ink">{vehicle.carCount} 节</span>
+          </div>
+          <div className="flex flex-col">
+            <span className="text-inkMuted">全长</span>
+            <span className="font-semibold text-ink">{vehicle.totalLengthM} m</span>
+          </div>
+          <div className="flex flex-col">
+            <span className="text-inkMuted">载客</span>
+            <span className="font-semibold text-ink">{vehicle.capacity} 人</span>
+          </div>
+        </div>
+
+        {vehicle.description && (
+          <p className="mt-1 text-[11px] leading-snug text-inkMuted">
+            {vehicle.description}
+          </p>
+        )}
       </div>
       <div className="border-t border-border bg-panelMuted px-2 py-1">
         <button
