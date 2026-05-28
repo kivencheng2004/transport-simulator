@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Toolbar } from "./components/Toolbar";
 import { Sidebar } from "./components/Sidebar";
 import { MapView } from "./components/Map";
+import { LayerControl } from "./components/LayerControl";
 import { useWorldStore } from "./store/useWorldStore";
 
 export default function App() {
@@ -49,6 +50,7 @@ export default function App() {
         <Sidebar />
         <main className="relative flex-1">
           <MapView />
+          <LayerControl />
         </main>
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useWorldStore } from "../../store/useWorldStore";
+import { CompanyBadge } from "./CompanyPanel";
 
 export function LinePanel() {
   const companies = useWorldStore((s) => s.companies);
@@ -54,10 +55,7 @@ export function LinePanel() {
                 className="flex items-center gap-2 rounded-md border border-border bg-panel px-2 py-1.5 text-left text-xs hover:bg-panelMuted"
                 title={`新建 ${c.name} 的一条线路`}
               >
-                <span
-                  className="inline-block h-2 w-2 shrink-0 rounded-full"
-                  style={{ background: c.color }}
-                />
+                <CompanyBadge company={c} size={20} />
                 <span className="min-w-0 truncate text-ink">+ {c.shortName}</span>
               </button>
             ))}

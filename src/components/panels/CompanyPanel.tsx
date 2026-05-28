@@ -1,4 +1,5 @@
 import { useWorldStore } from "../../store/useWorldStore";
+import type { Company } from "../../types";
 
 export function CompanyPanel() {
   const companies = useWorldStore((s) => s.companies);
@@ -36,12 +37,7 @@ export function CompanyPanel() {
                   onClick={() => select({ kind: "company", id: c.id })}
                   className="flex w-full items-center gap-3 rounded-md border border-border bg-panel px-3 py-2 text-left hover:bg-panelMuted"
                 >
-                  <span
-                    className="inline-block h-7 w-7 shrink-0 rounded-md text-center text-[11px] font-bold leading-7 text-white"
-                    style={{ background: c.color }}
-                  >
-                    {c.shortName.slice(0, 2)}
-                  </span>
+                  <CompanyBadge company={c} size={32} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-ink">
                       {c.name}
@@ -57,6 +53,48 @@ export function CompanyPanel() {
         </ul>
       )}
     </div>
+  );
+}
+
+/**
+ * Compact company avatar — shows the logo when present, otherwise falls back
+ * to the short-name letters on a neutral chip. Shared across the sidebar, the
+ * inspector header, and the poster export.
+ */
+export function CompanyBadge({
+  company,
+  size = 28,
+}: {
+  company: Company;
+  size?: number;
+}) {
+  const dim = `${size}px`;
+  if (company.logo) {
+    return (
+      <span
+        className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-md bg-panelMuted"
+        style={{ width: dim, height: dim }}
+      >
+        <img
+          src={company.logo}
+          alt={company.name}
+          className="h-full w-full object-contain"
+          draggable={false}
+        />
+      </span>
+    );
+  }
+  return (
+    <span
+      className="inline-flex shrink-0 items-center justify-center rounded-md bg-slate-200 text-center font-bold text-slate-700"
+      style={{
+        width: dim,
+        height: dim,
+        fontSize: `${Math.max(10, size * 0.36)}px`,
+      }}
+    >
+      {company.shortName.slice(0, 3) || "CO"}
+    </span>
   );
 }
 

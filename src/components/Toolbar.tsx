@@ -1,6 +1,8 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useWorldStore } from "../store/useWorldStore";
 import type { WorldSnapshot } from "../types";
+import { APP_NAME, APP_VERSION } from "../constants";
+import { PosterExportDialog } from "./PosterExportDialog";
 
 /**
  * Top toolbar — tool switcher + import/export controls.
@@ -21,6 +23,7 @@ export function Toolbar() {
   const resetWorld = useWorldStore((s) => s.resetWorld);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [posterOpen, setPosterOpen] = useState(false);
 
   const activeLine = lines.find((l) => l.id === activeLineId) ?? null;
   const canDraw = activeLineId !== null;
@@ -68,9 +71,12 @@ export function Toolbar() {
   return (
     <div className="flex h-12 items-center justify-between border-b border-border bg-panel px-4 shadow-panel">
       <div className="flex items-center gap-2">
-        <div className="mr-2 flex items-center gap-2 text-sm font-semibold text-ink">
-          <span className="inline-block h-2.5 w-2.5 rounded-full bg-accent" />
-          轨道交通世界构建工具
+        <div className="mr-2 flex items-baseline gap-2">
+          <span className="inline-block h-2.5 w-2.5 translate-y-[-1px] rounded-full bg-accent" />
+          <span className="text-sm font-semibold text-ink">{APP_NAME}</span>
+          <span className="text-[10px] font-medium text-inkMuted">
+            v{APP_VERSION}
+          </span>
         </div>
 
         <div className="ml-4 flex items-center gap-1 rounded-md border border-border bg-panelMuted p-0.5">
@@ -122,6 +128,12 @@ export function Toolbar() {
 
       <div className="flex items-center gap-2">
         <button
+          onClick={() => setPosterOpen(true)}
+          className="rounded-md border border-accent bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accentHover"
+        >
+          导出线网海报
+        </button>
+        <button
           onClick={handleImportClick}
           className="rounded-md border border-border bg-panel px-3 py-1.5 text-xs font-medium text-ink hover:bg-panelMuted"
         >
@@ -149,6 +161,8 @@ export function Toolbar() {
           onChange={handleImportFile}
         />
       </div>
+
+      {posterOpen && <PosterExportDialog onClose={() => setPosterOpen(false)} />}
     </div>
   );
 }

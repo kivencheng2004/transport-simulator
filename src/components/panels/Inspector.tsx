@@ -1,5 +1,9 @@
+import { useRef } from "react";
 import { useWorldStore } from "../../store/useWorldStore";
 import type { Company, Line, Station } from "../../types";
+import { LINE_PALETTE } from "../../constants";
+import { fileToDownscaledDataURL } from "../../utils/image";
+import { CompanyBadge } from "./CompanyPanel";
 
 /**
  * Inspector — shows the editing form for the currently selected entity.
@@ -58,10 +62,59 @@ function CompanyForm({ company }: { company: Company }) {
   const lineCount = useWorldStore(
     (s) => s.lines.filter((l) => l.companyId === company.id).length,
   );
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleLogoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await fileToDownscaledDataURL(file, 256, "image/png");
+      updateCompany(company.id, { logo: dataUrl });
+    } catch (err) {
+      console.error(err);
+      window.alert("上传失败：" + (err as Error).message);
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
 
   return (
     <div className="space-y-3 p-3">
       <SectionTitle>公司信息</SectionTitle>
+
+      <Field label="Logo">
+        <div className="flex items-center gap-3">
+          <CompanyBadge company={company} size={56} />
+          <div className="flex flex-1 flex-col gap-1.5">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="rounded-md border border-border bg-panel px-2.5 py-1 text-xs font-medium text-ink hover:bg-panelMuted"
+            >
+              {company.logo ? "替换 Logo" : "上传 Logo"}
+            </button>
+            {company.logo && (
+              <button
+                type="button"
+                onClick={() => updateCompany(company.id, { logo: undefined })}
+                className="rounded-md border border-border bg-panel px-2.5 py-1 text-xs font-medium text-inkMuted hover:bg-panelMuted"
+              >
+                移除 Logo
+              </button>
+            )}
+            <span className="text-[10px] leading-tight text-inkMuted">
+              推荐方形 PNG，自动等比缩到 256px。
+            </span>
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={handleLogoFile}
+          />
+        </div>
+      </Field>
 
       <Field label="公司名称">
         <input
@@ -81,13 +134,6 @@ function CompanyForm({ company }: { company: Company }) {
             updateCompany(company.id, { shortName: e.target.value })
           }
           className="w-full rounded-md border border-border bg-panel px-2 py-1.5 text-sm text-ink focus:border-accent focus:outline-none"
-        />
-      </Field>
-
-      <Field label="品牌颜色">
-        <ColorPicker
-          value={company.color}
-          onChange={(c) => updateCompany(company.id, { color: c })}
         />
       </Field>
 
@@ -402,21 +448,13 @@ function Field({
   );
 }
 
-const PRESET_COLORS = [
-  "#ef4444",
-  "#f97316",
-  "#eab308",
-  "#84cc16",
-  "#10b981",
-  "#06b6d4",
-  "#0ea5e9",
-  "#2563eb",
-  "#8b5cf6",
-  "#ec4899",
-  "#6b7280",
-  "#0f172a",
-];
-
+/**
+ * Color picker tuned for metro / rail line design.
+ *
+ * The custom picker (the native input[type=color]) sits at the end so you can
+ * still dial any hex you want, but the curated palette covers most real-world
+ * use cases without forcing the user into a slow RGB picker.
+ */
 function ColorPicker({
   value,
   onChange,
@@ -424,30 +462,42 @@ function ColorPicker({
   value: string;
   onChange: (color: string) => void;
 }) {
+  const normalized = value.toLowerCase();
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {PRESET_COLORS.map((c) => (
-        <button
-          key={c}
-          type="button"
-          onClick={() => onChange(c)}
-          className={[
-            "h-6 w-6 rounded-md border-2 transition",
-            value.toLowerCase() === c.toLowerCase()
-              ? "border-ink"
-              : "border-transparent hover:border-border",
-          ].join(" ")}
-          style={{ background: c }}
-          aria-label={`选择颜色 ${c}`}
+    <div className="space-y-2">
+      <div className="grid grid-cols-9 gap-1">
+        {LINE_PALETTE.map((c) => {
+          const selected = normalized === c.hex.toLowerCase();
+          return (
+            <button
+              key={c.hex}
+              type="button"
+              onClick={() => onChange(c.hex)}
+              title={`${c.name} ${c.hex}`}
+              className={[
+                "relative h-6 w-6 rounded-md transition",
+                selected
+                  ? "ring-2 ring-ink ring-offset-1"
+                  : "ring-0 hover:scale-110",
+              ].join(" ")}
+              style={{ background: c.hex }}
+              aria-label={`${c.name} ${c.hex}`}
+            />
+          );
+        })}
+      </div>
+      <div className="flex items-center gap-2">
+        <input
+          type="color"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="h-7 w-9 cursor-pointer rounded border border-border bg-transparent"
+          aria-label="自定义颜色"
         />
-      ))}
-      <input
-        type="color"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="h-6 w-8 cursor-pointer rounded border border-border bg-transparent"
-        aria-label="自定义颜色"
-      />
+        <span className="font-mono text-[11px] text-inkMuted">
+          {value.toUpperCase()}
+        </span>
+      </div>
     </div>
   );
 }

@@ -10,22 +10,58 @@ import type {
   WorldSnapshot,
 } from "../types";
 import { arcLengthAt, closestPointOnPath } from "../utils/geo";
+import { defaultLineColor } from "../constants";
 
 const STORAGE_KEY = "transport-simulator.world.v1";
 
-// Visually distinct palette used when auto-assigning colors to new companies.
-const COMPANY_PALETTE = [
-  "#ef4444",
-  "#f97316",
-  "#eab308",
-  "#10b981",
-  "#06b6d4",
-  "#2563eb",
-  "#8b5cf6",
-  "#ec4899",
-  "#0ea5e9",
-  "#84cc16",
-];
+/**
+ * Map appearance settings. Persisted in localStorage separately from the world
+ * snapshot so they survive imports / exports cleanly (a user's preferred base
+ * map shouldn't bleed into shared poster files).
+ */
+export interface MapSettings {
+  baseLayerId: string;
+  baseOpacity: number; // 0..1, lets the user dim a busy base map
+  overlayIds: string[];
+}
+
+const DEFAULT_MAP_SETTINGS: MapSettings = {
+  baseLayerId: "positron",
+  baseOpacity: 0.85,
+  overlayIds: [],
+};
+
+const SETTINGS_KEY = "transport-simulator.settings.v1";
+
+function loadSettings(): MapSettings {
+  if (typeof window === "undefined") return DEFAULT_MAP_SETTINGS;
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return DEFAULT_MAP_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<MapSettings>;
+    return {
+      baseLayerId: parsed.baseLayerId ?? DEFAULT_MAP_SETTINGS.baseLayerId,
+      baseOpacity:
+        typeof parsed.baseOpacity === "number"
+          ? Math.min(1, Math.max(0, parsed.baseOpacity))
+          : DEFAULT_MAP_SETTINGS.baseOpacity,
+      overlayIds: Array.isArray(parsed.overlayIds)
+        ? parsed.overlayIds.filter((x): x is string => typeof x === "string")
+        : DEFAULT_MAP_SETTINGS.overlayIds,
+    };
+  } catch {
+    return DEFAULT_MAP_SETTINGS;
+  }
+}
+
+function persistSettings(s: MapSettings) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+  } catch (err) {
+    console.warn("Failed to persist map settings:", err);
+  }
+}
 
 interface WorldState {
   // ---- Domain state ----
@@ -38,6 +74,12 @@ interface WorldState {
   /** The line currently being drawn / edited (when tool === "draw-line"). */
   activeLineId: string | null;
   selection: Selection;
+
+  // ---- Map appearance ----
+  mapSettings: MapSettings;
+  setBaseLayer: (id: string) => void;
+  setBaseOpacity: (v: number) => void;
+  toggleOverlay: (id: string) => void;
 
   // ---- Actions: tool & selection ----
   setTool: (tool: Tool) => void;
@@ -147,6 +189,36 @@ export const useWorldStore = create<WorldState>((set, get) => {
     activeLineId: null,
     selection: { kind: "none" },
 
+    mapSettings: loadSettings(),
+    setBaseLayer: (id) => {
+      set((s) => {
+        const ms: MapSettings = { ...s.mapSettings, baseLayerId: id };
+        persistSettings(ms);
+        return { mapSettings: ms };
+      });
+    },
+    setBaseOpacity: (v) => {
+      set((s) => {
+        const ms: MapSettings = {
+          ...s.mapSettings,
+          baseOpacity: Math.min(1, Math.max(0, v)),
+        };
+        persistSettings(ms);
+        return { mapSettings: ms };
+      });
+    },
+    toggleOverlay: (id) => {
+      set((s) => {
+        const has = s.mapSettings.overlayIds.includes(id);
+        const overlayIds = has
+          ? s.mapSettings.overlayIds.filter((x) => x !== id)
+          : [...s.mapSettings.overlayIds, id];
+        const ms: MapSettings = { ...s.mapSettings, overlayIds };
+        persistSettings(ms);
+        return { mapSettings: ms };
+      });
+    },
+
     // ---- tool & selection ----
     setTool: (tool) => set({ tool }),
     setActiveLine: (lineId) => set({ activeLineId: lineId }),
@@ -158,9 +230,7 @@ export const useWorldStore = create<WorldState>((set, get) => {
         id: nanoid(8),
         name: input?.name ?? "新公司",
         shortName: input?.shortName ?? "CO",
-        color:
-          input?.color ??
-          COMPANY_PALETTE[get().companies.length % COMPANY_PALETTE.length],
+        logo: input?.logo,
         description: input?.description,
         createdAt: Date.now(),
       };
@@ -226,13 +296,15 @@ export const useWorldStore = create<WorldState>((set, get) => {
 
     // ---- lines ----
     addLine: (companyId, input) => {
-      const company = get().companies.find((c) => c.id === companyId);
+      // Default color cycles through the curated palette so new lines stay
+      // visually distinct without forcing the user to pick a color upfront.
+      const lineSeed = get().lines.length;
       const line: Line = {
         id: nanoid(8),
         companyId,
-        code: input?.code ?? String(get().lines.length + 1),
+        code: input?.code ?? String(lineSeed + 1),
         name: input?.name ?? "新线路",
-        color: input?.color ?? company?.color ?? "#2563eb",
+        color: input?.color ?? defaultLineColor(lineSeed),
         path: input?.path ?? [],
         stationIds: input?.stationIds ?? [],
         createdAt: Date.now(),

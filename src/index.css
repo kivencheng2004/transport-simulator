@@ -29,7 +29,12 @@ body,
 
 /* Leaflet container should fill its parent */
 .leaflet-container {
-  background: #eef2f6;
+  /* When the user picks "no base map", this faint paper-like color shows
+     through and provides a calm canvas for the network. */
+  background: #f6f7f9;
+  background-image: linear-gradient(#ffffff66 1px, transparent 1px),
+    linear-gradient(90deg, #ffffff66 1px, transparent 1px);
+  background-size: 24px 24px;
   outline: none;
   font: inherit;
 }

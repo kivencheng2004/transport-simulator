@@ -15,8 +15,11 @@ export interface Company {
   name: string;
   /** Short label / abbreviation, e.g. "TR" */
   shortName: string;
-  /** Brand color, e.g. "#2563eb" — used as default for lines under this company. */
-  color: string;
+  /**
+   * Optional logo. Stored as a data URL (base64) so it travels with snapshots.
+   * Keep it small — we cap uploads to 256 KB after downscaling.
+   */
+  logo?: string;
   /** Free-form description / lore. */
   description?: string;
   createdAt: number;

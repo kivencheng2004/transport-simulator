@@ -3,6 +3,7 @@ import * as L from "leaflet";
 import { useWorldStore } from "../store/useWorldStore";
 import type { LatLng, Line, Station } from "../types";
 import { closestPointOnPath } from "../utils/geo";
+import { BASE_LAYERS, OVERLAYS } from "../constants";
 
 const DEFAULT_CENTER: [number, number] = [35.6812, 139.7671]; // Tokyo Station
 const DEFAULT_ZOOM = 12;
@@ -29,6 +30,11 @@ export function MapView() {
   const stationLabelsRef = useRef<Map<string, L.Marker>>(new Map());
   const vertexLayersRef = useRef<L.Marker[]>([]);
   const ghostMarkerRef = useRef<L.CircleMarker | null>(null);
+  // Base + overlay tile layers are swapped in response to map-settings changes;
+  // we keep references so we can remove the old layer on a switch.
+  const baseLayerRef = useRef<L.TileLayer | null>(null);
+  const baseLayerIdRef = useRef<string | null>(null);
+  const overlayLayersRef = useRef<Map<string, L.TileLayer>>(new Map());
 
   // -------- Mount the Leaflet map once --------
   useEffect(() => {
@@ -40,11 +46,15 @@ export function MapView() {
       preferCanvas: false,
     });
 
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      maxZoom: 19,
-    }).addTo(map);
+    // Initial base/overlay layers are applied through the same subscriber
+    // that handles future setting changes — see below.
+    syncBaseAndOverlays(
+      map,
+      useWorldStore.getState().mapSettings,
+      baseLayerRef,
+      baseLayerIdRef,
+      overlayLayersRef.current,
+    );
 
     // Click handler that dispatches based on the current tool.
     map.on("click", (e: L.LeafletMouseEvent) => {
@@ -151,6 +161,13 @@ export function MapView() {
         state.lines.find((l) => l.id === state.activeLineId) ?? null,
         vertexLayersRef.current,
         lineLayersRef.current,
+      );
+      syncBaseAndOverlays(
+        map,
+        state.mapSettings,
+        baseLayerRef,
+        baseLayerIdRef,
+        overlayLayersRef.current,
       );
 
       // While we're at it, push a CSS class on the map container so the
@@ -425,6 +442,80 @@ function syncVertices(
 
     vertexLayers.push(marker);
   });
+}
+
+// =======================
+// Base map + overlays
+// =======================
+
+/**
+ * Reconcile the current Leaflet tile layers with the user's `MapSettings`.
+ *
+ * Strategy:
+ *  - Base layer: swap out wholesale when `baseLayerId` changes; update opacity
+ *    in place otherwise.
+ *  - Overlays: add any IDs that aren't on the map yet, remove any that the
+ *    user has just toggled off.
+ *
+ * Refs are passed in (not closed over) so this helper can be reused from
+ * both the mount path and the subscriber.
+ */
+function syncBaseAndOverlays(
+  map: L.Map,
+  settings: { baseLayerId: string; baseOpacity: number; overlayIds: string[] },
+  baseLayerRef: React.MutableRefObject<L.TileLayer | null>,
+  baseLayerIdRef: React.MutableRefObject<string | null>,
+  overlayLayers: Map<string, L.TileLayer>,
+) {
+  // ----- base layer -----
+  if (baseLayerIdRef.current !== settings.baseLayerId) {
+    if (baseLayerRef.current) {
+      baseLayerRef.current.remove();
+      baseLayerRef.current = null;
+    }
+    const def = BASE_LAYERS.find((b) => b.id === settings.baseLayerId);
+    if (def && def.url) {
+      const layer = L.tileLayer(def.url, {
+        attribution: def.attribution,
+        maxZoom: def.maxZoom,
+        subdomains: def.subdomains ?? "abc",
+        opacity: settings.baseOpacity,
+      });
+      layer.addTo(map);
+      // Keep base layer below everything else.
+      layer.setZIndex(1);
+      baseLayerRef.current = layer;
+    }
+    baseLayerIdRef.current = settings.baseLayerId;
+  } else if (baseLayerRef.current) {
+    baseLayerRef.current.setOpacity(settings.baseOpacity);
+  }
+
+  // ----- overlays -----
+  const want = new Set(settings.overlayIds);
+  // Remove overlays no longer wanted.
+  for (const [id, layer] of overlayLayers) {
+    if (!want.has(id)) {
+      layer.remove();
+      overlayLayers.delete(id);
+    }
+  }
+  // Add freshly enabled overlays.
+  for (const id of settings.overlayIds) {
+    if (overlayLayers.has(id)) continue;
+    const def = OVERLAYS.find((o) => o.id === id);
+    if (!def) continue;
+    const layer = L.tileLayer(def.url, {
+      attribution: def.attribution,
+      maxZoom: def.maxZoom,
+      subdomains: def.subdomains ?? "abc",
+      opacity: 1,
+    });
+    layer.addTo(map);
+    // Overlays sit between the base map and vector layers.
+    layer.setZIndex(2);
+    overlayLayers.set(id, layer);
+  }
 }
 
 // =======================
