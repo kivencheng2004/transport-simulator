@@ -1,73 +1,125 @@
-# React + TypeScript + Vite
+# 轨道交通模拟器（v1.2.1）
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+一个运行在浏览器里的轨道交通世界构建工具。  
+你可以在地图上创建公司、绘制线路、放置站点、管理车辆库，并导出线网海报。
 
-Currently, two official plugins are available:
+## 主要功能
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- 基于地图底图进行线路绘制与站点编辑
+- 公司管理（含 Logo 上传）
+- 线路分类与高程设置（高架/地面/地下）
+- 现实车辆库 + 用户车辆库（支持基于现实车辆创建架空车辆）
+- 海报导出（可选范围、图层、底图）
+- 本地存储、JSON 导入/导出
 
-## React Compiler
+## 技术栈
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- `React`
+- `TypeScript`
+- `Vite`
+- `Leaflet`
+- `Zustand`
+- `Tailwind CSS`
 
-## Expanding the ESLint configuration
+## 本地开发
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+### 1) 安装依赖
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm install
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+### 2) 启动开发环境
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm run dev
 ```
+
+启动后访问终端提示的地址（通常是 `http://localhost:5173`）。
+
+### 3) 类型检查
+
+```bash
+npx tsc -b --noEmit
+```
+
+### 4) 构建生产包
+
+```bash
+npm run build
+```
+
+构建结果输出到 `dist` 目录。
+
+### 5) 本地预览生产包
+
+```bash
+npm run preview
+```
+
+## 一键启动（Windows）
+
+项目根目录提供 `start-dev.bat`：
+
+- 双击即可启动开发服务器
+- 自动检查 `node`/`npm`
+- 若依赖未安装会自动执行 `npm install`
+
+
+## 版本记录
+
+### v1.2.1
+
+- 扩充现实车辆库，补充更多热门车型（含山手线相关车型）
+- 车辆展示调整为「车辆型号名 + 知名运用线路」
+- 修复页面初次打开偶发白屏（需手动点图层后才加载）的问题
+
+### v1.2.0
+
+- 海报导出支持范围选择（公司线路图 / 地区线路图）
+- 海报可选是否包含底图，并支持与当前图层风格一致
+- 默认地图中心调整为西安市
+- 新增车辆数据库模块（现实车辆库 / 用户车辆库）
+- 线路新增高程（高架/地面/地下）与类别信息（含公交船选项）
+- 增加制作人员信息：`by Kiven & Claude`
+
+### v1.1.0
+
+- 新增多种底图样式切换与透明度调节
+- 支持 OpenRailwayMap 轨道参考图层
+- 公司支持上传 Logo，不再使用公司代表色
+- 线路颜色改为更丰富的预设配色方案
+- 新增线网海报导出（PNG，支持标题/副标题/图例）
+- 应用更名为「轨道交通模拟器」，并显示版本号
+
+### v1.0.0
+
+- 完成基础地图编辑能力：公司、线路、站点
+- 支持线路绘制与基础信息编辑
+- 建立本地存储与工程导入/导出能力
+
+## 参与共建（Issue / PR）
+
+欢迎你一起把这个项目做得更好，任何想法都可以提出来。
+
+- **提交 Issue**：用于反馈 bug、提出功能建议、讨论交互体验
+- **提交 PR**：欢迎直接实现新功能或修复问题
+- **建议内容**：尽量写清楚复现步骤、预期行为和截图，便于快速处理
+
+你可以优先提交这些方向：
+
+- 模拟动画系统（列车运行、时刻与调度）
+- 更完整的车辆参数与可视化
+- 更强的线路编辑工具（批量操作、吸附策略、拓扑检查）
+- 云端存档与多人协作
+- 国际化与主题系统（明暗/专业风格切换）
+
+## 数据说明
+
+- 用户数据保存在浏览器本地 `localStorage`
+- 清理缓存或更换浏览器后，本地数据不会自动同步
+- 建议定期使用 JSON 导出做备份
+
+## 制作信息
+
+by Kiven & Claude
